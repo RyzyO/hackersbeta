@@ -800,6 +800,49 @@
       </div>
       </div>
 
+      <div id="module-app-regos" class="admin-module" data-admin-module="app-regos" data-module-title="App Registrations">
+        <button type="button" class="module-minimise-btn" data-module-minimise aria-label="Minimise App Registrations" title="Minimise App Registrations">−</button>
+      <!-- COURSE PER DAY: the app reads eventYears/{event}.courses -->
+      <section class="bg-s1 border border-brd rounded-xl p-5 space-y-3 mb-4">
+        <div>
+          <h3 class="text-[11px] uppercase tracking-widest text-slate-500 font-semibold">Course Each Day</h3>
+          <p class="text-xs text-slate-400 mt-1">App scoring for a day stays closed until its course is set.</p>
+        </div>
+        <div class="flex flex-wrap gap-3">
+          <label class="text-xs text-slate-400">Friday <select data-course-day="friday" class="ml-1 px-2 py-1.5 rounded-lg bg-s3 border border-brd text-slate-200"></select></label>
+          <label class="text-xs text-slate-400">Saturday <select data-course-day="saturday" class="ml-1 px-2 py-1.5 rounded-lg bg-s3 border border-brd text-slate-200"></select></label>
+          <label class="text-xs text-slate-400">Sunday <select data-course-day="sunday" class="ml-1 px-2 py-1.5 rounded-lg bg-s3 border border-brd text-slate-200"></select></label>
+        </div>
+      </section>
+
+      <!-- APP REGISTRATIONS -->
+      <section class="bg-s1 border border-brd rounded-xl p-5 space-y-4">
+        <div class="flex items-center justify-between gap-3 flex-wrap">
+          <div>
+            <h3 class="text-[11px] uppercase tracking-widest text-slate-500 font-semibold">App Registrations</h3>
+            <p id="appRegoStatus" class="text-xs text-slate-400 mt-1">Loading…</p>
+          </div>
+          <button id="appRegoSaveBtn" type="button" class="hidden px-3 py-1.5 rounded-lg bg-accent text-s0 font-semibold text-xs uppercase tracking-wide hover:brightness-110 transition"></button>
+        </div>
+        <div id="appRegoWrap" class="hidden overflow-x-auto border border-brd rounded-xl">
+          <table class="w-full text-sm">
+            <thead>
+              <tr class="bg-s2/60 border-b border-brd text-left text-[10px] uppercase tracking-widest text-slate-500">
+                <th class="px-3 py-2 font-semibold">Name</th>
+                <th class="px-3 py-2 font-semibold">Package</th>
+                <th class="px-3 py-2 font-semibold">Shirt</th>
+                <th class="px-3 py-2 font-semibold">Partner wanted</th>
+                <th class="px-3 py-2 font-semibold">Roommate wanted</th>
+                <th class="px-3 py-2 font-semibold">Contact</th>
+                <th class="px-3 py-2 font-semibold">Notes</th>
+              </tr>
+            </thead>
+            <tbody id="appRegoBody" class="divide-y divide-brd/50"></tbody>
+          </table>
+        </div>
+      </section>
+
+      </div>
       <div id="module-player-table" class="admin-module player-table-module" data-admin-module="player-table" data-module-title="Player Table">
         <button type="button" class="module-minimise-btn" data-module-minimise aria-label="Minimise Player Table" title="Minimise Player Table">−</button>
       <!-- SEARCH + FILTERS -->
@@ -1353,6 +1396,7 @@
 
     // === CONSTANTS ===
     const EVENT_OPTIONS = [
+      { id: "HC27", year: 2027 },
       { id: "HC26", year: 2026 }, { id: "HC25", year: 2025 }, { id: "HC24", year: 2024 }, { id: "HC23", year: 2023 },
       { id: "HC22", year: 2022 }, { id: "HC21", year: 2021 }, { id: "HC20", year: 2019 },
       { id: "HC19", year: 2018 }, { id: "HC18", year: 2017 }, { id: "HC17", year: 2016 },
@@ -1362,7 +1406,7 @@
       { id: "HC7", year: 2006 }
     ];
 
-    const SHIRT_SIZES = ["", "XS", "S", "M", "L", "XL", "2XL", "3XL", "4XL", "Custom"];
+    const SHIRT_SIZES = ["", "XS", "S", "M", "L", "XL", "2XL", "3XL", "4XL", "5XL", "Custom"];
     const PANT_SIZES = ["", "28", "30", "32", "34", "36", "38", "40", "42", "44", "46", "48", "50", "Custom"];
 
     // Deployed via cloudflare/onesignal-proxy — see that folder's README for deploy steps.
@@ -4089,6 +4133,8 @@ async function downloadRoomsSpreadsheet() {
     async function applyRegoSync() {
       const toApply = regoSyncMatches.filter(m => !m.skip);
       if (toApply.length === 0) { regoSyncSetStatus("Nothing to apply.", "warn"); return; }
+      // The sheet is last year's form, so check before writing it into another event.
+      if (currentEventId !== "HC26" && !confirm(`This sheet holds HC26 registrations. Write them into ${currentEventId}?`)) return;
 
       const applyBtn = $("#regoApplyBtn");
       applyBtn.disabled = true;
@@ -4713,6 +4759,138 @@ async function downloadRoomsSpreadsheet() {
       $("#statEvent").textContent = `${cfg.year} · ${cfg.id}`;
     }
 
+    // === COURSE PER DAY ===
+    const COURSE_CHOICES = [["", "Not decided"], ["gymea", "Gymea Lily (1-18)"], ["christmas", "Christmas Bush (10-27)"], ["brushbox", "Brush Box (19-9)"]];
+    const courseSelects = () => Array.from(document.querySelectorAll("[data-course-day]"));
+
+    async function loadDayCourses() {
+      const eventId = currentEventId;
+      courseSelects().forEach(el => { el.disabled = true; });
+      try {
+        const snap = await getDoc(doc(firestore, "eventYears", eventId));
+        if (eventId !== currentEventId) return;
+        const saved = (snap.exists() && snap.data().courses) || {};
+        courseSelects().forEach(el => {
+          el.innerHTML = COURSE_CHOICES.map(([value, label]) => `<option value="${value}">${label}</option>`).join("");
+          el.value = saved[el.dataset.courseDay] || "";
+          el.disabled = false;
+        });
+      } catch (err) {
+        showToast("Couldn't load the courses for each day", "error");
+      }
+    }
+
+    courseSelects().forEach(el => el.addEventListener("change", async () => {
+      const day = el.dataset.courseDay;
+      try {
+        await setDoc(doc(firestore, "eventYears", currentEventId), {
+          eventId: currentEventId, courses: { [day]: el.value }, updatedAt: serverTimestamp(),
+        }, { merge: true });
+        showToast(`${day[0].toUpperCase()}${day.slice(1)} course saved for ${currentEventId}`, "success");
+      } catch (err) {
+        showToast("Couldn't save the course", "error");
+      }
+    }));
+
+    // === APP REGISTRATIONS ===
+    // Registrations made in the mobile app: eventYears/{event}/registrations/{uid}.
+    let appRegos = [];
+    let appRegoUnsaved = new Map(); // uid -> fields the event record does not have yet
+    let appRegoError = "";
+
+    async function fetchAppRegos(eventId) {
+      try {
+        const snap = await getDocs(collection(firestore, "eventYears", eventId, "registrations"));
+        appRegoError = "";
+        return snap.docs.map(d => ({ uid: d.id, ...d.data() }));
+      } catch (err) {
+        console.error("Could not read app registrations:", err);
+        appRegoError = err && err.code === "permission-denied"
+          ? "Not allowed to read app registrations. The Firestore rules need to let admins read eventYears/{event}/registrations."
+          : "Could not load app registrations. Press refresh to try again.";
+        return [];
+      }
+    }
+
+    const appShirtSize = (size) => (size === "XXL" ? "2XL" : asString(size));
+
+    // Fills in what a registration tells us, only where the event record has
+    // nothing yet, so anything an admin has set stays as it is.
+    function applyAppRegos(dataByUid) {
+      appRegoUnsaved = new Map();
+      appRegos.forEach(rego => {
+        if (!eventPlayers.has(rego.uid)) return;
+        const saved = dataByUid[rego.uid] || {};
+        const fields = {};
+        if (saved.coming === undefined) fields.coming = true;
+        if (saved.skins === undefined) fields.skins = rego.packageId !== "basic";
+        const shirt = appShirtSize(rego.player && rego.player.shirtSize);
+        if (!saved.shirtSize && shirt) fields.shirtSize = shirt;
+        if (!Object.keys(fields).length) return;
+        appRegoUnsaved.set(rego.uid, fields);
+        eventPlayers.set(rego.uid, { ...getEventRecord(rego.uid), ...fields });
+      });
+    }
+
+    function renderAppRegos() {
+      const status = $("#appRegoStatus");
+      const button = $("#appRegoSaveBtn");
+      const count = appRegos.length;
+      status.textContent = appRegoError || (count
+        ? `${count} registration${count !== 1 ? "s" : ""} for ${currentEventId}`
+        : `No app registrations for ${currentEventId} yet.`);
+      status.className = "text-xs mt-1 " + (appRegoError ? "text-red-400" : "text-slate-400");
+      $("#appRegoWrap").classList.toggle("hidden", !count);
+      button.classList.toggle("hidden", !appRegoUnsaved.size);
+      button.textContent = `Save ${appRegoUnsaved.size} to player list`;
+
+      const extraNames = { sundayAccommodation: "Sunday night (shared)", sundayOwnRoom: "Sunday night (own room)", singleRoomUpgrade: "Single room" };
+      const cell = (main, sub) =>
+        `<td class="px-3 py-2.5 align-top"><div class="text-slate-200">${escapeHtml(main || "—")}</div>${sub ? `<div class="text-[11px] text-slate-500 whitespace-pre-line">${escapeHtml(sub)}</div>` : ""}</td>`;
+      const nameOf = (person) => (person && person.name) || "";
+
+      $("#appRegoBody").innerHTML = [...appRegos]
+        .sort((a, b) => asString(a.displayName).localeCompare(asString(b.displayName)))
+        .map(rego => {
+          const player = rego.player || {};
+          const user = users.find(u => u.uid === rego.uid);
+          const when = rego.submittedAt && rego.submittedAt.toDate ? rego.submittedAt.toDate().toLocaleDateString("en-AU") : "";
+          const notes = [
+            player.firstTimer ? "First Hackers Cup" : "",
+            player.gaNumber ? `GA ${player.gaNumber}` : "",
+            player.sponsorInterest ? `Sponsor: ${player.sponsorOptions || "interested"}` : "",
+            player.suggestions || ""
+          ].filter(Boolean).join("\n");
+          return `<tr>${[
+            cell((user && user.displayName) || rego.displayName, [when, user ? "" : "No player record"].filter(Boolean).join(" · ")),
+            cell(rego.packageName, (rego.extras || []).map(x => extraNames[x] || x).join(", ")),
+            cell(appShirtSize(player.shirtSize)),
+            cell(nameOf(player.preferredPartner)),
+            cell(nameOf(player.preferredRoommate)),
+            cell(player.mobile, player.email),
+            cell(notes ? "" : "—", notes)
+          ].join("")}</tr>`;
+        }).join("");
+    }
+
+    $("#appRegoSaveBtn").addEventListener("click", async () => {
+      const button = $("#appRegoSaveBtn");
+      const eventId = currentEventId;
+      button.disabled = true;
+      try {
+        await Promise.all([...appRegoUnsaved].map(([uid, fields]) =>
+          setDoc(doc(firestore, "eventYears", eventId, "players", uid), { ...fields, updatedAt: serverTimestamp() }, { merge: true })));
+        showToast(`Saved ${appRegoUnsaved.size} registration${appRegoUnsaved.size !== 1 ? "s" : ""} to ${eventId}`, "success");
+        appRegoUnsaved = new Map();
+        renderAppRegos();
+      } catch (err) {
+        console.error(err);
+        showToast("Could not save the registrations", "error");
+      } finally {
+        button.disabled = false;
+      }
+    });
+
     // === DATA LOADING ===
     const normPlayerName = (s) => (s || "").toString().toLowerCase().replace(/\s+/g, " ").trim();
     async function loadUsers() {
@@ -4756,10 +4934,15 @@ async function downloadRoomsSpreadsheet() {
     }
 
     async function loadEventPlayers() {
+      loadDayCourses();
       const eventId = currentEventId;
       showToast(`Loading ${eventId} event data...`, "info");
       eventPlayers = new Map();
-      const eventCollectionSnap = await getDocs(collection(firestore, "eventYears", eventId, "players"));
+      const [eventCollectionSnap, regos] = await Promise.all([
+        getDocs(collection(firestore, "eventYears", eventId, "players")),
+        fetchAppRegos(eventId)
+      ]);
+      appRegos = regos;
       const dataByUid = {};
       eventCollectionSnap.forEach(docSnap => { dataByUid[docSnap.id] = docSnap.data() || {}; });
 
@@ -4768,7 +4951,9 @@ async function downloadRoomsSpreadsheet() {
       });
 
       mergeEventPlayersCache(eventId);
+      applyAppRegos(dataByUid);
       persistEventPlayersCache(eventId);
+      renderAppRegos();
 
       refreshAwardProfilesFromEvent();
 
@@ -4906,7 +5091,14 @@ async function downloadRoomsSpreadsheet() {
         }, { merge: true }));
       }
 
+      // Stamp the event only when the payment is actually changed here, so saving
+      // something else doesn't bring last year's balance into this one.
+      const before = users.find(u => u.uid === uid) || {};
+      const paymentChanged = asString(before.financialStatus).trim() !== asString(nextPayment.financialStatus)
+        || asString(before.amtOutstanding).trim() !== asString(nextPayment.amtOutstanding);
+
       writes.push(setDoc(doc(firestore, "users", uid), {
+        ...(paymentChanged ? { paymentEventId: currentEventId } : {}),
         displayName: asString(fieldValues.displayName).trim(),
         financialStatus: nextPayment.financialStatus,
         amtOutstanding: nextPayment.amtOutstanding,
@@ -6433,7 +6625,7 @@ async function downloadRoomsSpreadsheet() {
           class="w-full px-3 py-2 rounded-lg bg-s2 border border-brd text-white text-sm focus:outline-none focus:border-accent transition" />
         <div id="notifyRecipList" class="mt-2 max-h-44 overflow-y-auto rounded-lg border border-brd bg-s2/40 divide-y divide-brd/40"></div>
       </div>
-
+ 
       <div>
         <label class="block text-xs uppercase tracking-widest text-slate-500 font-semibold mb-2">Templates</label>
         <div class="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2">

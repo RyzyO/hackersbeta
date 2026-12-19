@@ -1157,6 +1157,8 @@
         }
       }
 
+      if ("amtOutstanding" in firestoreMerge || "financialStatus" in firestoreMerge) firestoreMerge.paymentEventId = "HC27";
+
       if (Object.keys(firestoreMerge).length > 0) {
         await setDoc(doc(firestore, "users", primary.uid), firestoreMerge, { merge: true });
       }
@@ -1438,6 +1440,7 @@
       if (!checked.ok) throw new Error(checked.message);
       if (isFirestorePaymentField(field)) {
         firestorePatch[field] = checked.value;
+        firestorePatch.paymentEventId = "HC27"; // the app ignores balances from other events
       } else if (isFirestoreMirrorField(field)) {
         await set(ref(db, `users/${uid}/${field}`), checked.value);
         firestorePatch[field] = checked.value;
@@ -1599,6 +1602,7 @@
       patch.amtOutstanding = checked.value;
     }
     if (statusRaw) patch.financialStatus = statusRaw;
+    patch.paymentEventId = "HC27";
     setStatus(paymentBulkStatus, "Applying…");
     try {
       for (const uid of selected) {
