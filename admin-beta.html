@@ -2855,7 +2855,8 @@ async function loadUsers() {
   const rtdb = rtdbSnap.exists() ? rtdbSnap.val() : {}, fsUsers = {}, photos = {};
   fsSnap.forEach(d => { fsUsers[d.id] = d.data() || {}; });
   attendeeSnap.forEach(d => { if (d.data()?.avatarUrl) photos[normPlayerName(d.id)] = d.data().avatarUrl; });
-  users = Object.keys(rtdb).map(uid => {
+  reviewers = Object.entries(rtdb).filter(([, r]) => r?.reviewAccount).map(([uid, r]) => ({ uid, displayName: r.displayName || "", email: r.email || "" }));
+  users = Object.keys(rtdb).filter(uid => !rtdb[uid]?.reviewAccount).map(uid => {
     const r = rtdb[uid] || {}, f = fsUsers[uid] || {}, displayName = r.displayName || f.displayName || "";
     return {
       uid, displayName, nickname: f.nickname || r.nickname || "", avatarUrl: f.avatarUrl || r.avatarUrl || photos[normPlayerName(displayName)] || "",
@@ -2873,7 +2874,7 @@ async function loadEvent() {
     getDocs(collection(firestore, "eventYears", eventId, "players")), fetchAppRegos(eventId),
     getDoc(doc(firestore, "eventYears", eventId)), get(ref(db, `eventConfig/${eventId}`)).catch(() => null),
   ]);
-  appRegos = regos;
+  appRegos = regos.filter(r => !reviewers.some(x => x.uid === r.uid));
   appData = {};
   playerSnap.forEach(d => { appData[d.id] = d.data() || {}; });
   eventPlayers = new Map(users.map(u => [u.uid, normalizeEventRecord(u.uid, appData[u.uid] || {}, u)]));
@@ -2921,7 +2922,7 @@ function accountPanel() {
     ${line("Signed in as", h(auth.currentUser?.email || "Admin"), `<button data-act="signout">Sign out</button>`)}
     ${line("Old event admin", "The page this beta is replacing", `<a class="btn" href="admin-event.html">Open</a>`)}
     ${line("Admin portal", "The other admin pages", `<a class="btn" href="admin-portal.html">Open</a>`)}
-    ${line("Reload the data", "Picks up changes made elsewhere", `<button data-act="reload">Reload</button>`)}</div></div>`;
+    ${line("Reload the data", "Picks up changes made elsewhere", `<button data-act="reload">Reload</button>`)}</div>${reviewCard()}</div>`;
 }
 function settingsView() {
   const body = { prefs: prefsPanel, event: eventPanel, data: dataPanel, account: accountPanel }[settingsTab];
@@ -3441,6 +3442,49 @@ const AWARD_ACTIONS = {
 };
 function buildSuggestions() { render(); buildAwardTaxonomy(); document.getElementById("aw-category")?.focus(); }
 
+// ── A login for Apple's reviewers ──
+import { initializeAuth, inMemoryPersistence, createUserWithEmailAndPassword, updateProfile } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
+let reviewers = [];
+let reviewApp = null;
+function reviewCard() {
+  return `<form class="card" data-form="review"><h2>Apple review login</h2>
+    <div class="mute">A test player for App Store Connect. It isn’t marked as coming, and this page leaves it out of player lists, totals and messages.</div>
+    ${reviewers.map(r => `<div class="set"><div><b>${h(r.email || r.displayName)}</b><div class="mute">${h(r.displayName)} · already made</div></div></div>`).join("")}
+    <label class="f">Name shown in the app<input id="rv-name" name="player" value="Review Player" required></label>
+    <div class="two"><label class="f">Email<input id="rv-email" name="email" type="email" autocomplete="off" required></label>
+    <label class="f">Password, at least 8 characters<input id="rv-pass" name="pass" type="password" minlength="8" autocomplete="new-password" required></label></div>
+    <button class="main">Create login</button></form>`;
+}
+function createReviewer(form) {
+  const name = form.player.value.trim(), email = form.email.value.trim(), password = form.pass.value;
+  if (!name || !email || password.length < 8) return showToast("Add a name, an email and a password of 8 or more characters.", "error");
+  form.classList.remove("dirty");
+  save(async () => {
+    // A second, separate sign-in, so making the account doesn't sign you out.
+    if (!reviewApp) { const app2 = initializeApp(firebaseConfig, "review"); reviewApp = initializeAuth(app2, { persistence: inMemoryPersistence }); }
+    let user;
+    try {
+      ({ user } = await createUserWithEmailAndPassword(reviewApp, email, password));
+    } catch (err) {
+      if (err.code === "auth/email-already-in-use") throw new Error("That email already has an account. Use a different one.");
+      if (err.code === "auth/invalid-email" || err.code === "auth/weak-password") throw new Error("Check the email and password.");
+      throw new Error("The login wasn’t created. " + (err.code || ""));
+    }
+    await updateProfile(user, { displayName: name }).catch(() => {});
+    const profile = { displayName: name, email, reviewAccount: true };
+    try {
+      await set(ref(db, `users/${user.uid}`), profile);
+      await setDoc(doc(firestore, "users", user.uid), { ...profile, updatedAt: serverTimestamp() }, { merge: true });
+    } catch (err) {
+      console.error(err);
+      throw new Error("The login works, but its profile wasn’t saved. Don’t use this email again.");
+    }
+    await signOut(reviewApp).catch(() => {});
+    await loadUsers();
+    await loadEvent();
+  }, "Review login created. Enter it in App Store Connect.");
+}
+
 // ── Shell, events and sign-in ──
 const PAGES = [["today", "Today"], ["people", "People"], ["money", "Money"], ["weekend", "Weekend"], ["messages", "Messages"], ["results", "Results"], ["awards", "Awards"], ["settings", "Settings"]];
 const route = () => PAGES.some(p => p[0] === location.hash.slice(1)) ? location.hash.slice(1) : prefs.start;
@@ -3462,7 +3506,7 @@ function render() {
   const page = route(), main = document.getElementById("view"), active = document.activeElement;
   const view = page + (page === "weekend" ? weekendTab : page === "settings" ? settingsTab : "");
   const keep = active && active.id && main.contains(active) ? [active.id, active.value, active.selectionStart] : null;
-  if (view === lastView && main.querySelector('[data-form="config"].dirty')) return;  // don't wipe what's being typed
+  if (view === lastView && main.querySelector("form.dirty")) return;  // don't wipe what's being typed
   const scrolls = new Map([...main.querySelectorAll("[data-keep]")].map(el => [el.dataset.keep, el.scrollTop]));
   main.innerHTML = VIEWS[page]();
   main.querySelectorAll("[data-keep]").forEach(el => { el.scrollTop = scrolls.get(el.dataset.keep) || 0; });
@@ -3706,12 +3750,13 @@ document.getElementById("app").addEventListener("input", e => {
     return render();
   }
   if (["title", "message", "image", "link"].includes(el.dataset.note)) { note[el.dataset.note] = el.value; updatePreview(); }
-  el.closest('[data-form="config"]')?.classList.add("dirty");
+  el.closest('[data-form="config"], [data-form="review"]')?.classList.add("dirty");
 });
 document.getElementById("app").addEventListener("submit", async e => {
   e.preventDefault();
   const form = e.target;
   if (form.dataset.form === "award") return saveAward();
+  if (form.dataset.form === "review") return createReviewer(form);
   if (form.dataset.form === "pay") {
     const uid = form.dataset.uid, raw = form.amount.value;
     if (raw === "") return;
