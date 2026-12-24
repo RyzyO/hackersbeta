@@ -1,74 +1,106 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1.0" />
-  <title>Sign In — Hackers Cup Admin</title>
-
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script>
-    tailwind.config = {
-      theme: {
-        extend: {
-          colors: {
-            s0: '#060911',
-            s1: '#0c1019',
-            s2: '#111725',
-            accent: '#06d6a4',
-            'accent-dim': 'rgba(6,214,164,0.12)',
-            brd: '#1c2640',
-          },
-          fontFamily: {
-            sans: ['Inter', 'system-ui', 'sans-serif'],
-          },
-        },
-      },
-    };
-  </script>
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
-  <style>
-    body { background: #060911; }
-  </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sign In — Hackers Cup Admin</title>
+<link rel="icon" href="admin-beta-icon.png">
+<link rel="apple-touch-icon" href="admin-beta-icon.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Kanit:wght@600&display=swap">
+<script>
+  // Follow the theme picked in the admin beta, if there is one.
+  try { const t = JSON.parse(localStorage.getItem("hcAdminBeta") || "{}").theme; if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch {}
+</script>
+<style>
+  :root{color-scheme:light;--bg:#f2f6f9;--card:#fff;--ink:#0b2540;--mute:#516579;--faint:#6b8299;--line:#dde7ef;--field:#f4f9fc;--sky:#0369a1;--skyink:#fff;--softink:#075985;--bad:#b42318;--contour:#d3e1ec}
+  @media (prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#07111c;--card:#0f1e2f;--ink:#eaf3fb;--mute:#9db2c7;--faint:#8aa0b8;--line:#22364c;--field:#0c1a2a;--sky:#38bdf8;--skyink:#04223a;--softink:#bae6fd;--bad:#fca5a5;--contour:#142840}}
+  :root[data-theme=dark]{color-scheme:dark;--bg:#07111c;--card:#0f1e2f;--ink:#eaf3fb;--mute:#9db2c7;--faint:#8aa0b8;--line:#22364c;--field:#0c1a2a;--sky:#38bdf8;--skyink:#04223a;--softink:#bae6fd;--bad:#fca5a5;--contour:#142840}
+  *{box-sizing:border-box;margin:0}
+  [hidden]{display:none!important}
+  body{background:var(--bg);color:var(--ink);font:500 15px/1.45 Inter,system-ui,sans-serif;min-height:100vh;min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:32px 24px;overflow-x:hidden}
+  .rings{position:fixed;inset:0;width:100%;height:100%;fill:none;stroke:var(--contour);stroke-width:1.5;pointer-events:none}
+  main{position:relative;width:100%;max-width:380px;display:flex;flex-direction:column;align-items:center;gap:28px;text-align:center}
+  .icon{border-radius:26px;display:block;box-shadow:0 0 0 1px #ffffff2e}
+  h1{font:600 44px/1.08 Kanit,sans-serif;letter-spacing:-.01em}
+  .sub{display:flex;gap:8px;align-items:center;justify-content:center;color:var(--mute);font-weight:600;margin-top:8px}
+  .beta{background:#f59e0b;color:#1f1300;border-radius:999px;padding:3px 9px;font-size:10.5px;font-weight:700;letter-spacing:.06em}
+  .view{width:100%;display:flex;flex-direction:column;align-items:stretch;gap:14px;text-align:left}
+  .view>.note{text-align:center}
+  button{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:52px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:600 15px Inter,sans-serif;cursor:pointer;transition:transform .12s,filter .12s}
+  button:hover{filter:brightness(1.05)}button:active{transform:scale(.98)}button:disabled{opacity:.6;cursor:default}
+  button.main{background:var(--sky);border-color:var(--sky);color:var(--skyink)}
+  button.big{min-height:62px;font-size:17px}
+  button.text{background:none;border:0;min-height:36px;color:var(--softink);font-size:13.5px;font-weight:700}
+  :focus-visible{outline:3px solid var(--sky);outline-offset:2px}
+  svg.i,button svg,.eye svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+  label{display:flex;flex-direction:column;gap:6px;font-size:12px;font-weight:600;color:var(--mute)}
+  .field{display:flex;align-items:center;height:52px;padding:0 6px 0 14px;border-radius:14px;background:var(--field);border:1px solid var(--line)}
+  .field:focus-within{border:2px solid var(--sky);padding:0 5px 0 13px}
+  .field input{flex:1;min-width:0;border:0;background:transparent;outline:0;color:var(--ink);font:500 16px Inter,sans-serif}
+  .eye{width:40px;min-height:40px;border:0;background:none;color:var(--faint)}
+  .note{font-size:12.5px;font-weight:600;color:var(--faint)}
+  .lead{color:var(--mute);font-size:14px;text-align:center}
+  .code{position:relative;display:flex;gap:8px;justify-content:center}
+  .code input{position:absolute;inset:0;width:100%;opacity:0;font-size:16px}
+  .code i{width:46px;height:58px;border-radius:13px;background:var(--field);border:1px solid var(--line);display:flex;align-items:center;justify-content:center;font:600 26px Kanit,sans-serif;font-style:normal}
+  .code:focus-within i.on{border:2px solid var(--sky)}
+  #status{min-height:20px;font-size:13.5px;font-weight:600;color:var(--mute);text-align:center}
+  #status.error{color:var(--bad)}
+  /* Smaller heading once there is a form under it. */
+  main.compact{gap:22px}main.compact .icon{width:72px;height:72px;border-radius:18px}main.compact h1{font-size:34px}
+  @media (max-width:420px){h1{font-size:38px}}
+  @media (prefers-reduced-motion:reduce){button{transition:none}}
+</style>
 </head>
-<body class="text-slate-200 font-sans min-h-screen antialiased flex items-center justify-center p-4">
+<body>
+<svg class="rings" viewBox="0 0 1280 820" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><path stroke-opacity="1.00" d="M251,410C257,192 468,73 666,96S1036,219 1026,423S838,733 620,727S247,608 251,410Z"/><path stroke-opacity="0.89" d="M185,410C192,155 439,16 671,43S1103,186 1092,425S872,788 617,781S181,642 185,410Z"/><path stroke-opacity="0.78" d="M118,410C127,118 410,-41 675,-10S1170,154 1157,428S905,843 613,834S114,675 118,410Z"/><path stroke-opacity="0.67" d="M52,410C62,81 381,-98 680,-63S1238,121 1223,430S939,898 610,888S47,709 52,410Z"/><path stroke-opacity="0.56" d="M-14,410C-3,44 352,-155 684,-116S1305,89 1288,432S972,953 607,942S-19,742 -14,410Z"/><path stroke-opacity="0.44" d="M-80,410C-68,7 323,-212 689,-170S1372,56 1354,434S1006,1008 603,996S-86,776 -80,410Z"/><path stroke-opacity="0.33" d="M-146,410C-133,-30 294,-269 693,-223S1439,24 1419,437S1040,1063 600,1049S-153,810 -146,410Z"/><path stroke-opacity="0.22" d="M-212,410C-198,-67 265,-326 698,-276S1506,-9 1485,439S1073,1118 597,1103S-219,843 -212,410Z"/><path stroke-opacity="0.12" d="M-278,410C-262,-103 235,-384 702,-329S1574,-41 1550,441S1107,1172 593,1157S-286,877 -278,410Z"/></svg>
 
-  <div id="loginCard" class="w-full max-w-md bg-s1 border border-brd rounded-2xl p-8 shadow-2xl">
-    <div class="text-center mb-6">
-      <div class="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-accent-dim mb-4">
-        <i data-lucide="shield-check" class="w-7 h-7 text-accent"></i>
-      </div>
-      <h1 class="text-2xl font-bold text-white">Hackers Cup Admin</h1>
-      <p class="text-slate-400 mt-1 text-sm">Sign in with your admin account to continue</p>
-    </div>
+<main id="page">
+  <img class="icon" src="admin-beta-icon.png" alt="Hackers Cup" width="104" height="104">
+  <header>
+    <h1 id="title">Event admin</h1>
+    <div class="sub"><span>Hackers Cup 27</span><span class="beta" id="beta" hidden>BETA</span></div>
+  </header>
 
-    <div id="formFields" class="space-y-3">
-      <input id="signinEmail" type="email" placeholder="Email address" autocomplete="email"
-        class="w-full px-4 py-3 rounded-xl bg-s2 border border-brd text-white placeholder-slate-500 focus:outline-none focus:border-accent focus:ring-1 focus:ring-accent/30 transition" />
-      <input id="signinPassword" type="password" placeholder="Password" autocomplete="current-password"
-        class="w-full px-4 py-3 rounded-xl bg-s2 border border-brd text-white placeholder-slate-500 focus:outline-none focus:border-accent focus:ring-1 focus:ring-accent/30 transition" />
-      <button id="signinBtn" class="w-full py-3 rounded-xl bg-accent text-s0 font-bold text-sm uppercase tracking-wide hover:brightness-110 active:scale-[0.98] transition">
-        Sign in
-      </button>
-    </div>
+  <section class="view" id="startView">
+    <button type="button" class="main big" id="passkeyBtn"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 3H5a2 2 0 0 0-2 2v2M17 3h2a2 2 0 0 1 2 2v2M7 21H5a2 2 0 0 1-2-2v-2M17 21h2a2 2 0 0 0 2-2v-2M9 9v1.5M15 9v1.5M12 9v4h-1M9 16c2 1.5 4 1.5 6 0"/></svg> Continue with passkey</button>
+    <button type="button" id="useEmail">Use email and password</button>
+    <p class="note" id="passkeyNote">Face ID, fingerprint or your computer’s PIN</p>
+  </section>
 
-    <div id="deniedActions" class="hidden">
-      <button id="signOutBtn" class="w-full py-3 rounded-xl bg-s2 border border-brd text-slate-300 font-semibold text-sm hover:bg-s3 transition">
-        Sign out
-      </button>
-    </div>
+  <form class="view" id="emailView" hidden novalidate>
+    <label for="signinEmail">Email</label>
+    <div class="field" style="margin-top:-8px"><input id="signinEmail" type="email" autocomplete="username" placeholder="you@hackerscup.live"></div>
+    <label for="signinPassword">Password</label>
+    <div class="field" style="margin-top:-8px"><input id="signinPassword" type="password" autocomplete="current-password" placeholder="Your password"><button type="button" class="eye" id="eye" aria-label="Show password"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
+    <button class="main" id="signinBtn">Sign in</button>
+    <button type="button" id="passkeyInstead"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 3H5a2 2 0 0 0-2 2v2M17 3h2a2 2 0 0 1 2 2v2M7 21H5a2 2 0 0 1-2-2v-2M17 21h2a2 2 0 0 0 2-2v-2M9 9v1.5M15 9v1.5M12 9v4h-1M9 16c2 1.5 4 1.5 6 0"/></svg> Use a passkey instead</button>
+    <button type="button" class="text" id="forgot">Forgot password?</button>
+  </form>
 
-    <div id="signInStatus" class="mt-3 text-center text-sm min-h-[20px]"></div>
-  </div>
+  <form class="view" id="codeView" hidden novalidate>
+    <p class="lead">The 6 digits for Hackers Cup in Google Authenticator.</p>
+    <div class="code" id="cells"><input id="signinCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" aria-label="6-digit code"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <button class="main" id="codeBtn">Confirm</button>
+    <button type="button" class="text" id="codeCancel">Back to sign in</button>
+  </form>
 
-  <script src="https://unpkg.com/lucide@latest"></script>
-  <script type="module">
+  <section class="view" id="deniedView" hidden>
+    <p class="lead">This account isn’t an organiser.</p>
+    <button type="button" id="signOutBtn">Sign out</button>
+  </section>
+
+  <div id="status" role="status" aria-live="polite"></div>
+</main>
+
+<script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
     import {
       getAuth, onAuthStateChanged, setPersistence, browserLocalPersistence,
-      signInWithEmailAndPassword, signOut
+      signInWithEmailAndPassword, sendPasswordResetEmail, signOut
     } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
     import { getDatabase, ref, get } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-database.js";
+    import { passkeysSupported, signInWithPasskey, finishWithCode, securityError } from "./admin-security.js";
 
     const firebaseConfig = {
       apiKey: "AIzaSyAYat6m3-Lv46vfm6xcHLjTjRDq7NdCxAk",
@@ -85,81 +117,129 @@
     const auth = getAuth(app);
     const db = getDatabase(app);
 
-    const redirectTarget = new URLSearchParams(window.location.search).get('redirect') || 'admin-event.html';
+    // Only pages on this site, so a crafted link can't send you (or a script) elsewhere.
+    const wanted = new URLSearchParams(window.location.search).get('redirect') || '';
+    const redirectTarget = /^\/?[\w-]+(\.html)?([?#].*)?$/.test(wanted) ? wanted : 'admin-event.html';
 
-    const signinEmailInput = document.getElementById('signinEmail');
-    const signinPasswordInput = document.getElementById('signinPassword');
-    const signinBtn = document.getElementById('signinBtn');
-    const signInStatus = document.getElementById('signInStatus');
-    const formFields = document.getElementById('formFields');
-    const deniedActions = document.getElementById('deniedActions');
-    const signOutBtn = document.getElementById('signOutBtn');
+    const $ = id => document.getElementById(id);
+    if (redirectTarget.includes('admin-beta')) $('beta').hidden = false;
+    const canPasskey = passkeysSupported();
+    let pending = null;
 
-    function setStatus(msg, type = '') {
-      signInStatus.textContent = msg;
-      signInStatus.className = 'mt-3 text-center text-sm min-h-[20px] ' + (type === 'error' ? 'text-red-400' : 'text-slate-400');
+    function setStatus(message, type = '') {
+      $('status').textContent = message;
+      $('status').className = type;
+    }
+    const TITLES = { start: 'Event admin', email: 'Event admin', code: 'Enter your code', denied: 'No access' };
+    function show(view) {
+      for (const name of Object.keys(TITLES)) $(name + 'View').hidden = name !== view;
+      $('title').textContent = TITLES[view];
+      $('page').classList.toggle('compact', view !== 'start');
+      setStatus('');
+    }
+    function start() {
+      pending = null;
+      // Without passkeys there is nothing to choose between.
+      if (canPasskey) return show('start');
+      $('passkeyInstead').hidden = true;
+      show('email');
     }
 
-    async function verifyAdmin(user) {
-      const adminSnap = await get(ref(db, `admins/${user.uid}`));
-      return !!adminSnap.val();
+    async function withPasskey(button) {
+      button.disabled = true;
+      setStatus('Waiting for your passkey…');
+      try {
+        await signInWithPasskey(app, auth);
+      } catch (err) {
+        console.error(err);
+        setStatus(securityError(err), 'error');
+      }
+      button.disabled = false;
     }
+    $('passkeyBtn').addEventListener('click', e => withPasskey(e.currentTarget));
+    $('passkeyInstead').addEventListener('click', e => withPasskey(e.currentTarget));
+    $('useEmail').addEventListener('click', () => { show('email'); $('signinEmail').focus(); });
+    $('eye').addEventListener('click', () => {
+      const hidden = $('signinPassword').type === 'password';
+      $('signinPassword').type = hidden ? 'text' : 'password';
+      $('eye').setAttribute('aria-label', hidden ? 'Hide password' : 'Show password');
+    });
 
-    signinBtn.addEventListener('click', async () => {
-      const email = signinEmailInput.value.trim();
-      const password = signinPasswordInput.value;
-      if (!email || !password) { setStatus('Enter email and password', 'error'); return; }
-
-      signinBtn.disabled = true;
-      signinBtn.textContent = 'Signing in…';
+    $('emailView').addEventListener('submit', async e => {
+      e.preventDefault();
+      const email = $('signinEmail').value.trim(), password = $('signinPassword').value;
+      if (!email || !password) return setStatus('Enter your email and password', 'error');
+      $('signinBtn').disabled = true;
+      setStatus('Signing in…');
       try {
         await signInWithEmailAndPassword(auth, email, password);
-        signinPasswordInput.value = '';
+        $('signinPassword').value = '';
         // onAuthStateChanged below handles the admin check + redirect.
       } catch (err) {
         console.error(err);
-        setStatus('Sign-in failed. Check your credentials.', 'error');
-        signinBtn.disabled = false;
-        signinBtn.textContent = 'Sign in';
+        if (err.code === 'auth/multi-factor-auth-required') {
+          // Second step for accounts with Google Authenticator turned on.
+          pending = err;
+          $('signinPassword').value = '';
+          show('code');
+          $('signinCode').value = '';
+          paint();
+          $('signinCode').focus();
+        } else setStatus('Sign-in failed. Check your email and password.', 'error');
       }
+      $('signinBtn').disabled = false;
     });
 
-    signOutBtn.addEventListener('click', async () => {
+    $('forgot').addEventListener('click', async () => {
+      const email = $('signinEmail').value.trim();
+      if (!email) return setStatus('Type your email first', 'error');
+      // The same answer either way, so this can't be used to find accounts.
+      try { await sendPasswordResetEmail(auth, email); } catch (err) { if (err.code === 'auth/invalid-email') return setStatus('Check your email address', 'error'); console.error(err); }
+      setStatus('If that account exists, a reset link is on its way.');
+    });
+
+    // The six boxes show what is typed into the one field on top of them.
+    function paint() {
+      const value = $('signinCode').value;
+      document.querySelectorAll('#cells i').forEach((box, i) => { box.textContent = value[i] || ''; box.classList.toggle('on', i === Math.min(value.length, 5)); });
+    }
+    $('signinCode').addEventListener('input', () => {
+      $('signinCode').value = $('signinCode').value.replace(/\D/g, '').slice(0, 6);
+      paint();
+    });
+    $('codeView').addEventListener('submit', async e => {
+      e.preventDefault();
+      const code = $('signinCode').value;
+      if (!/^\d{6}$/.test(code)) return setStatus('Enter the 6-digit code', 'error');
+      $('codeBtn').disabled = true;
+      try {
+        await finishWithCode(auth, pending, code);
+      } catch (err) {
+        console.error(err);
+        setStatus(securityError(err), 'error');
+      }
+      $('codeBtn').disabled = false;
+    });
+    $('codeCancel').addEventListener('click', start);
+    $('signOutBtn').addEventListener('click', async () => {
       try { await signOut(auth); } catch (err) { console.error(err); }
     });
 
+    start();
     setPersistence(auth, browserLocalPersistence).catch(err => console.warn('Auth persistence error:', err));
 
-    onAuthStateChanged(auth, async (user) => {
-      if (!user) {
-        formFields.classList.remove('hidden');
-        deniedActions.classList.add('hidden');
-        setStatus('');
-        signinBtn.disabled = false;
-        signinBtn.textContent = 'Sign in';
-        return;
-      }
-
+    onAuthStateChanged(auth, async user => {
+      if (!user) return start();
       let allowed = false;
       try {
-        allowed = await verifyAdmin(user);
+        allowed = !!(await get(ref(db, `admins/${user.uid}`))).val();
       } catch (err) {
         console.error(err);
-        setStatus('Failed to verify admin access.', 'error');
-        return;
+        return setStatus('Failed to verify admin access.', 'error');
       }
-
-      if (!allowed) {
-        formFields.classList.add('hidden');
-        deniedActions.classList.remove('hidden');
-        setStatus('Access denied — admin privileges required.', 'error');
-        return;
-      }
-
+      if (!allowed) return show('denied');
       window.location.href = redirectTarget;
     });
-
-    lucide.createIcons();
-  </script>
+</script>
 </body>
 </html>

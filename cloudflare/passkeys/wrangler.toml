@@ -1,0 +1,20 @@
+name = "hackerscup-passkeys"
+main = "src/index.js"
+compatibility_date = "2026-07-01"
+
+[vars]
+DATABASE_URL = "https://hackers-cup-default-rtdb.firebaseio.com"
+# The public web key, the same one the website ships.
+FIREBASE_API_KEY = "AIzaSyAYat6m3-Lv46vfm6xcHLjTjRDq7NdCxAk"
+
+# Passkeys and one-time challenges. SQLite storage is what the free plan includes.
+[[durable_objects.bindings]]
+name = "STORE"
+class_name = "PasskeyStore"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["PasskeyStore"]
+
+# FIREBASE_SERVICE_ACCOUNT is a secret, not a var. Set it with:
+#   npx wrangler secret put FIREBASE_SERVICE_ACCOUNT

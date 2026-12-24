@@ -231,6 +231,7 @@ main{padding:20px var(--edge) 96px}
 
 #links{display:contents}
 </style>
+<script src="vendor-qrcode.js"></script>
 </head>
 <body>
 <div id="gate">Loading the event…</div>
@@ -2922,7 +2923,7 @@ function accountPanel() {
     ${line("Signed in as", h(auth.currentUser?.email || "Admin"), `<button data-act="signout">Sign out</button>`)}
     ${line("Old event admin", "The page this beta is replacing", `<a class="btn" href="admin-event.html">Open</a>`)}
     ${line("Admin portal", "The other admin pages", `<a class="btn" href="admin-portal.html">Open</a>`)}
-    ${line("Reload the data", "Picks up changes made elsewhere", `<button data-act="reload">Reload</button>`)}</div>${reviewCard()}</div>`;
+    ${line("Reload the data", "Picks up changes made elsewhere", `<button data-act="reload">Reload</button>`)}</div>${securityCard()}${reviewCard()}</div>`;
 }
 function settingsView() {
   const body = { prefs: prefsPanel, event: eventPanel, data: dataPanel, account: accountPanel }[settingsTab];
@@ -3485,6 +3486,88 @@ function createReviewer(form) {
   }, "Review login created. Enter it in App Store Connect.");
 }
 
+// ── Sign-in security: Google Authenticator and passkeys ──
+import { passkeysSupported, addPasskey, listPasskeys, removePasskey, confirmPassword, authenticator, verifyEmail, startAuthenticator, finishAuthenticator, removeAuthenticator, securityError } from "./admin-security.js";
+const sec = { passkeys: null, note: "", loading: false, setup: null, busy: false };
+
+function loadPasskeys() {
+  if (sec.loading || sec.passkeys) return;
+  sec.loading = true;
+  listPasskeys(app).then(list => { sec.passkeys = list; sec.note = ""; }, e => { sec.passkeys = []; sec.note = securityError(e); })
+    .finally(() => { sec.loading = false; redrawSecurity(); });
+}
+/** Redraws only this card, keeping what has been typed. */
+function redrawSecurity() {
+  const card = document.getElementById("security");
+  if (!card) return;
+  const typed = ["sec-pass", "sec-code"].map(id => [id, document.getElementById(id)?.value || ""]);
+  card.outerHTML = securityCard();
+  for (const [id, v] of typed) { const el = document.getElementById(id); if (el) el.value = v; }
+}
+function qr(url) {
+  const code = window.qrcode?.(0, "M");
+  if (!code) return "";
+  code.addData(url); code.make();
+  return `<img src="${code.createDataURL(5, 8)}" alt="QR code for Google Authenticator" style="width:200px;height:200px;border-radius:10px;background:#fff">`;
+}
+function securityCard() {
+  const user = auth.currentUser;
+  if (!user) return "";
+  loadPasskeys();
+  const on = !!authenticator(user), off = sec.busy ? "disabled" : "";
+  const codes = sec.setup ? `<div class="mute">In Google Authenticator tap +, then scan this. No camera handy? Choose “Enter a setup key”.</div>
+      ${qr(sec.setup.url)}<div style="word-break:break-all"><b>${h(sec.setup.key)}</b></div>
+      <label class="f">The 6-digit code it shows<input id="sec-new" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></label>
+      <div class="row"><button type="button" class="main" data-act="totp-finish" ${off}>Turn on</button><button type="button" class="ghost" data-act="totp-cancel">Cancel</button></div>`
+    : !user.emailVerified && !on ? `<div class="mute">Firebase needs your email verified first. After clicking the link in the email, sign out and back in.</div><div><button type="button" data-act="verify-email" ${off}>Send verification email</button></div>`
+    : `<div><button type="button" ${on ? 'class="danger" data-act="totp-off"' : 'data-act="totp-start"'} ${off}>${on ? "Turn off" : "Set up"}</button></div>`;
+  const keys = (sec.passkeys || []).map(k => `<div class="set"><div><b>${h(k.name)}</b><div class="mute">Added ${new Date(k.createdAt).toLocaleDateString("en-AU", { day: "numeric", month: "long", year: "numeric" })}</div></div><button type="button" class="danger" data-act="passkey-remove" data-id="${h(k.id)}" ${off}>Remove</button></div>`).join("");
+  return `<form class="card" id="security" data-form="security" onsubmit="return false"><h2>Sign-in security</h2>
+    <label class="f">Your password, needed to change anything here<input id="sec-pass" type="password" autocomplete="current-password"></label>
+    ${on ? `<label class="f">Code from Google Authenticator<input id="sec-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></label>` : ""}
+    <div><b>Google Authenticator: ${on ? "on" : "off"}</b><div class="mute">A 6-digit code on top of your password. Admin accounts only.</div></div>${codes}
+    <div><b>Passkeys</b><div class="mute">Sign in with Face ID, a fingerprint or your computer’s PIN.</div></div>
+    ${sec.note ? `<div class="mute">${h(sec.note)}</div>` : !sec.passkeys ? `<div class="mute">Loading…</div>` : keys || `<div class="mute">None yet.</div>`}
+    ${passkeysSupported() ? `<div><button type="button" data-act="passkey-add" ${off}>Add a passkey for this device</button></div>` : `<div class="mute">This browser doesn’t support passkeys.</div>`}</form>`;
+}
+/** Runs one change, after checking the password when it matters. */
+async function secure(task, done, { password = true } = {}) {
+  if (sec.busy) return;
+  const value = id => document.getElementById(id)?.value.trim() || "";
+  const pass = document.getElementById("sec-pass")?.value || "", code = value("sec-code"), fresh = value("sec-new");
+  if (password && !pass) return showToast("Type your password first.", "error");
+  sec.busy = true; redrawSecurity();
+  try {
+    if (password) await confirmPassword(auth, pass, code);
+    const said = await task(fresh);
+    if (said !== false) showToast(done, "success");
+  } catch (e) { console.error(e); showToast(securityError(e), "error"); }
+  sec.busy = false; redrawSecurity();
+}
+const SECURITY_ACTIONS = {
+  "verify-email": () => secure(() => verifyEmail(auth.currentUser), "Verification email sent", { password: false }),
+  "totp-start": async () => {
+    if (!(await ask("Once this is on, this account asks for a code everywhere. The phone app can only ask for it from its next build, and other sign-in pages on the website can’t ask at all (use the admin sign-in page). Continue?", { ok: "Continue" }))) return;
+    secure(async () => { sec.setup = await startAuthenticator(auth.currentUser); return false; }, "");
+  },
+  "totp-cancel": () => { sec.setup = null; redrawSecurity(); },
+  "totp-finish": () => secure(async code => {
+    if (!/^\d{6}$/.test(code)) throw new Error("Type the 6-digit code.");
+    await finishAuthenticator(auth.currentUser, sec.setup.secret, code);
+    sec.setup = null;
+  }, "Google Authenticator is on", { password: false }),
+  "totp-off": () => secure(() => removeAuthenticator(auth.currentUser), "Google Authenticator is off"),
+  "passkey-add": () => secure(async () => {
+    const device = /iPhone|iPad/.test(navigator.userAgent) ? "iPhone or iPad" : /Android/.test(navigator.userAgent) ? "Android phone" : /Mac/.test(navigator.userAgent) ? "Mac" : "Windows PC";
+    await addPasskey(app, device);
+    sec.passkeys = null;
+  }, "Passkey added"),
+  "passkey-remove": async el => {
+    if (!(await ask("Remove this passkey? That device will need your password again.", { ok: "Remove", danger: true }))) return;
+    secure(async () => { await removePasskey(app, el.dataset.id); sec.passkeys = null; }, "Passkey removed");
+  }
+};
+
 // ── Shell, events and sign-in ──
 const PAGES = [["today", "Today"], ["people", "People"], ["money", "Money"], ["weekend", "Weekend"], ["messages", "Messages"], ["results", "Results"], ["awards", "Awards"], ["settings", "Settings"]];
 const route = () => PAGES.some(p => p[0] === location.hash.slice(1)) ? location.hash.slice(1) : prefs.start;
@@ -3590,6 +3673,7 @@ async function deleteRego(uid) {
   }, `${name}’s registration deleted`);
 }
 const ACTIONS = {
+  ...SECURITY_ACTIONS,
   delrego: el => deleteRego(el.dataset.uid),
   go: el => go(el.dataset.id),
   open: el => { selected = el.dataset.uid; if (route() !== "people" && route() !== "money") go("people"); else render(); },
@@ -3750,7 +3834,7 @@ document.getElementById("app").addEventListener("input", e => {
     return render();
   }
   if (["title", "message", "image", "link"].includes(el.dataset.note)) { note[el.dataset.note] = el.value; updatePreview(); }
-  el.closest('[data-form="config"], [data-form="review"]')?.classList.add("dirty");
+  el.closest('[data-form="config"], [data-form="review"], [data-form="security"]')?.classList.add("dirty");
 });
 document.getElementById("app").addEventListener("submit", async e => {
   e.preventDefault();
