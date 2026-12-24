@@ -361,12 +361,29 @@
         };
       });
 
+      applyEventPlayers(eventPlayersSnap);
+    }
+
+    function applyEventPlayers(eventPlayersSnap) {
       const dataByUid = {};
       eventPlayersSnap.forEach(d => { dataByUid[d.id] = d.data() || {}; });
       eventPlayers = new Map();
       users.forEach(u => {
         eventPlayers.set(u.uid, normalizeEventRecord(u.uid, dataByUid[u.uid] || {}));
       });
+    }
+
+    // Re-reading every user each time used up the database's daily free reads, so a
+    // refresh reads only this event's players, and only while the page is on screen.
+    const REFRESH_MS = 5 * 60 * 1000;
+    let refreshedAt = Date.now();
+    async function refreshEventPlayers() {
+      if (document.visibilityState !== 'visible' || Date.now() - refreshedAt < REFRESH_MS - 1000) return;
+      refreshedAt = Date.now();
+      // If the first load never worked, try the whole thing again.
+      if (!users.length) await loadUsersAndEventPlayers();
+      else applyEventPlayers(await getDocs(collection(firestore, "eventYears", CURRENT_EVENT_ID, "players")));
+      render();
     }
 
     function watchTeeSheet() {
@@ -562,11 +579,9 @@
         loadUsersAndEventPlayers().then(() => { hideStallBanner(); render(); }).catch(() => {});
       }
       watchTeeSheet();
-      setInterval(() => {
-        loadUsersAndEventPlayers().then(() => {
-          render();
-        }).catch(() => {});
-      }, 5 * 60 * 1000);
+      const refresh = () => refreshEventPlayers().catch(() => {});
+      setInterval(refresh, REFRESH_MS);
+      document.addEventListener('visibilitychange', refresh);
     });
 
     document.addEventListener('DOMContentLoaded', () => {
