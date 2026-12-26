@@ -3,6 +3,8 @@ main = "src/index.js"
 compatibility_date = "2026-07-01"
 
 [vars]
+# Where the admins list is checked.
+DATABASE_URL = "https://hackers-cup-default-rtdb.firebaseio.com"
 ONESIGNAL_APP_ID = "6b6e57f8-1b0d-4441-ad62-14a1df3546cd"
 
 # ONESIGNAL_REST_API_KEY is a secret, not a var — set it with:

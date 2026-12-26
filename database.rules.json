@@ -36,11 +36,62 @@
         }
       }
     },
+    "liveCards": {
+      "$event": {
+        "$day": {
+          "$sheet": {
+            ".read": "auth != null",
+            "$hole": {
+              ".write": "auth != null",
+              ".validate": "newData.hasChildren(['score', 'at']) && newData.child('score').isNumber() && newData.child('score').val() >= 0 && newData.child('score').val() <= 20 && newData.child('at').val() <= now + 60000 && (!data.exists() || newData.child('at').val() >= data.child('at').val())"
+            }
+          }
+        }
+      }
+    },
+    "wipes": {
+      "$event": {
+        "$day": {
+          ".read": true,
+          "$sheet": {
+            "$hole": {
+              ".write": "auth != null",
+              ".validate": "newData.val() === true"
+            }
+          }
+        }
+      }
+    },
+    "eventConfig": {
+      "$event": {
+        ".read": "auth != null",
+        ".write": "auth != null && root.child('admins').child(auth.uid).val() === true",
+        ".validate": "newData.hasChildren(['weekendPrice', 'bsb', 'account'])"
+      }
+    },
+    "eventRules": {
+      "$event": {
+        ".read": "auth != null",
+        ".write": "auth != null && root.child('admins').child(auth.uid).val() === true"
+      }
+    },
+    "accountDeletionRequests": {
+      ".read": "root.child('admins').child(auth.uid).val() === true",
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && auth.uid === $uid && !data.exists()",
+        ".validate": "newData.hasChildren(['email', 'requestedAt'])",
+        "email": { ".validate": "newData.isString() && newData.val().length <= 200" },
+        "requestedAt": { ".validate": "newData.val() === now" },
+        "$other": { ".validate": false }
+      }
+    },
     "users": {
-      ".read": true,
+      ".read": "auth != null",
       ".write": "root.child('admins').child(auth.uid).val() === true",
       "$uid": {
         ".write": "auth != null && (auth.uid === $uid || root.child('admins').child(auth.uid).val() === true)",
+        "displayName": { ".read": true },
         "handicap": {
           ".validate": "newData.isNumber()"
         },

@@ -1,0 +1,14 @@
+name = "hackerscup-event-alerts"
+main = "src/index.js"
+compatibility_date = "2026-07-01"
+# The app and website read the leaderboards from its web address.
+workers_dev = true
+
+[triggers]
+crons = ["*/5 * * * *"]
+
+[vars]
+ONESIGNAL_APP_ID = "6b6e57f8-1b0d-4441-ad62-14a1df3546cd"
+
+# ONESIGNAL_REST_API_KEY is a secret, not a var. Set it with:
+#   npx wrangler secret put ONESIGNAL_REST_API_KEY

@@ -1503,7 +1503,7 @@
     const handicapGid    = '836199421';
     const REFRESH_SEC    = 60;
 
-    const leaderboardUrl = `https://docs.google.com/spreadsheets/d/${sheetId}/gviz/tq?tqx=out:json&gid=${leaderboardGid}`;
+    const leaderboardUrl = `https://hackerscup-event-alerts.rileyoakes701.workers.dev/board?day=saturday`; // holds the winners back until the reveal
     const handicapUrl    = `https://docs.google.com/spreadsheets/d/${sheetId}/gviz/tq?tqx=out:json&gid=${handicapGid}`;
 
     const SAT_SC = {
@@ -1740,16 +1740,18 @@
     const HOLE_PARS = { 1: 5, 2: 3, 3: 4, 4: 4, 5: 4, 6: 3, 7: 5, 8: 3, 9: 4,
       10: 4, 11: 5, 12: 3, 13: 4, 14: 3, 15: 4, 16: 4, 17: 3, 18: 5 };
     function fetchScData(playerName) {
-      const url = `https://docs.google.com/spreadsheets/d/${SAT_SC.sheetId}/gviz/tq?tqx=out:json&sheet=${encodeURIComponent(playerName)}`;
+      const url = `https://hackerscup-event-alerts.rileyoakes701.workers.dev/card?day=saturday&format=gviz&player=${encodeURIComponent(playerName)}`;
       return fetch(url).then(r => r.text()).then(txt => {
         const json = parseGviz(txt);
         const rows = json.table.rows || [];
         const holePars = {}, holeScores = {}, holePts = {};
+        holeScores.wiped = new Set();
         rows.forEach(r => {
           const h = r.c[4]?.v ? parseInt(r.c[4].v, 10) : 0;
           if (h > 0) {
             holePars[h]   = HOLE_PARS[h] || 0;
             holeScores[h] = parseInt(r.c[8]?.v  ?? 0, 10) || 0;
+            if (r.c[8]?.f === 'P') holeScores.wiped.add(h);
             holePts[h]    = parseInt(r.c[12]?.v ?? 0, 10) || 0;
           }
         });
@@ -1770,10 +1772,10 @@
       const buildTable = (holes, label) => {
         const parSum = sum(holes, holePars), scrSum = sum(holes, holeScores), ptsSum = sum(holes, holePts);
         return `<div class="sc-tbl-wrap"><table class="sc-tbl">
-          <thead><tr><th class="row-lbl"></th>${holes.map(h => `<th class="hole-clickable" onclick="showHoleDetail(${h}, ${holeScores[h] || 0}, ${holePars[h] || 0}, ${holePts[h] || 0}, '${detailId}')">${h}</th>`).join('')}<th class="tot">${label}</th></tr></thead>
+          <thead><tr><th class="row-lbl"></th>${holes.map(h => `<th class="hole-clickable" onclick="showHoleDetail(${h}, ${holeScores.wiped?.has(h) ? `'P'` : holeScores[h] || 0}, ${holePars[h] || 0}, ${holePts[h] || 0}, '${detailId}')">${h}</th>`).join('')}<th class="tot">${label}</th></tr></thead>
           <tbody>
             <tr><td class="row-lbl">Par</td>${holes.map(h => `<td>${holePars[h] || ''}</td>`).join('')}<td class="tot">${parSum || ''}</td></tr>
-            <tr><td class="row-lbl">Score</td>${holes.map(h => `<td class="hole-clickable ${strCls(holeScores[h], holePars[h])}" onclick="showHoleDetail(${h}, ${holeScores[h] || 0}, ${holePars[h] || 0}, ${holePts[h] || 0}, '${detailId}')">${holeScores[h] || ''}</td>`).join('')}<td class="tot">${scrSum || ''}</td></tr>
+            <tr><td class="row-lbl">Score</td>${holes.map(h => `<td class="hole-clickable ${strCls(holeScores[h], holePars[h])}" onclick="showHoleDetail(${h}, ${holeScores.wiped?.has(h) ? `'P'` : holeScores[h] || 0}, ${holePars[h] || 0}, ${holePts[h] || 0}, '${detailId}')">${holeScores.wiped?.has(h) ? 'P' : holeScores[h] || ''}</td>`).join('')}<td class="tot">${scrSum || ''}</td></tr>
             <tr><td class="row-lbl">Pts</td>${holes.map(h => `<td>${holeScores[h] ? holePts[h] : ''}</td>`).join('')}<td class="tot">${ptsSum || ''}</td></tr>
           </tbody>
         </table></div>`;
@@ -1835,7 +1837,7 @@
       if (!container) return;
       const hole = holeDetails[holeNumber];
 
-      const diff = score && par ? score - par : null;
+      const diff = score && score !== 'P' && par ? score - par : null;
       const diffLabel = diff === null ? '' : diff === 0 ? 'E' : diff > 0 ? `+${diff}` : `${diff}`;
       const scoreValue = score ? `${score}${diffLabel ? ` (${diffLabel})` : ''}` : '--';
 
@@ -2149,6 +2151,22 @@
 
     // ── Main render ───────────────────────────────────────
 
+    function showFreezeNote(freeze) {
+      let note = document.getElementById('freeze-note');
+      if (!note) {
+        note = document.createElement('p');
+        note.id = 'freeze-note';
+        note.setAttribute('role', 'status');
+        note.style.cssText = 'margin:8px 16px;padding:10px 14px;border:1px solid #38bdf8;border-radius:12px;text-align:center;font-size:14px';
+        document.getElementById('loading-skeleton').before(note);
+      }
+      note.hidden = !freeze || freeze.reveal === 0;
+      if (note.hidden) return;
+      note.textContent = freeze.reveal < 0
+        ? `Who's won is a surprise. Places only count your first ${freeze.cutoff} holes.`
+        : freeze.reveal === 1 ? 'Just the winner to come.' : `Top ${freeze.reveal} still to come.`;
+    }
+
     async function loadData(isRefresh = false) {
       if (!isRefresh) {
         document.getElementById('loading-skeleton').classList.remove('hidden');
@@ -2169,6 +2187,7 @@
       }
 
       const lbJson  = parseGviz(lbData);
+      showFreezeNote(lbJson.freeze);
       const hcpJson = parseGviz(hcpData);
 
       const handicapMap = {};

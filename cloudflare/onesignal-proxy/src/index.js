@@ -22,16 +22,19 @@ function corsHeaders(origin) {
   };
 }
 
-async function verifyToken(request) {
+// Only people listed at admins/{uid} may send, or read delivery counts. The
+// database answers this with the caller's own token, so no extra key is needed.
+async function verifyAdmin(request, env) {
   const authHeader = request.headers.get("Authorization") || "";
   const idToken = authHeader.replace(/^Bearer\s+/i, "");
   if (!idToken) return false;
   try {
-    await jwtVerify(idToken, JWKS, {
+    const { payload } = await jwtVerify(idToken, JWKS, {
       issuer: `https://securetoken.google.com/${FIREBASE_PROJECT_ID}`,
       audience: FIREBASE_PROJECT_ID,
     });
-    return true;
+    const response = await fetch(`${env.DATABASE_URL}/admins/${encodeURIComponent(payload.sub)}.json?auth=${encodeURIComponent(idToken)}`);
+    return response.ok && !!(await response.json());
   } catch (err) {
     return false;
   }
@@ -57,8 +60,8 @@ export default {
     // Lets the admin page poll a sent notification's delivered/failed/errored counts
     // after OneSignal's pipeline has had time to catch up.
     if (request.method === "GET") {
-      if (!(await verifyToken(request))) {
-        return json({ error: "Missing or invalid Authorization bearer token" }, 401, headers);
+      if (!(await verifyAdmin(request, env))) {
+        return json({ error: "Only admins can do this" }, 401, headers);
       }
       const url = new URL(request.url);
       const notificationId = url.searchParams.get("id");
@@ -80,10 +83,9 @@ export default {
       return json({ error: "Method not allowed" }, 405, headers);
     }
 
-    // Require the caller to be a signed-in Firebase user (same bar as the admin page's
-    // own auth gate) — verifies the ID token's signature, issuer and expiry.
-    if (!(await verifyToken(request))) {
-      return json({ error: "Missing or invalid Authorization bearer token" }, 401, headers);
+    // Require a signed-in admin.
+    if (!(await verifyAdmin(request, env))) {
+      return json({ error: "Only admins can do this" }, 401, headers);
     }
 
     let payload;

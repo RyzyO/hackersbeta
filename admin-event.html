@@ -425,6 +425,31 @@
     </div>
 
     <div class="p-6 space-y-6">
+      <!-- Payment: saves as soon as it's recorded -->
+      <section>
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="text-[11px] uppercase tracking-widest text-slate-500 font-semibold">Payment</h3>
+          <div id="editPaidBadge" class="inline-flex items-center"></div>
+        </div>
+        <div class="bg-s2 rounded-xl border border-brd p-4 space-y-3">
+          <div>
+            <p id="payOwing" class="text-3xl font-bold text-white"></p>
+            <p id="payDetail" class="text-xs text-slate-500 mt-1"></p>
+          </div>
+          <form id="payForm" class="flex gap-2">
+            <input id="payAmount" type="number" min="0" step="0.01" inputmode="decimal" aria-label="Amount received in dollars" placeholder="Amount received"
+              class="flex-1 min-w-0 px-3 py-2.5 rounded-xl bg-s1 border border-brd text-white text-base focus:outline-none focus:border-accent transition" />
+            <button id="paySubmit" type="submit" class="px-4 rounded-xl bg-accent text-s0 font-bold text-sm disabled:opacity-40">Record</button>
+          </form>
+          <p id="payPreview" class="text-xs text-slate-400 empty:hidden"></p>
+          <div class="flex gap-4">
+            <button id="payFull" type="button" class="text-xs font-semibold text-accent"></button>
+            <button id="payCorrect" type="button" class="text-xs font-semibold text-slate-400">Correct the balance</button>
+          </div>
+          <ul id="payHistory" class="divide-y divide-white/5"></ul>
+        </div>
+      </section>
+
       <!-- Event Participation -->
       <section>
         <h3 class="text-[11px] uppercase tracking-widest text-slate-500 font-semibold mb-3">Event Participation</h3>
@@ -606,23 +631,6 @@
           class="w-full px-4 py-3 rounded-xl bg-s2 border border-brd text-white text-sm placeholder-slate-500 focus:outline-none focus:border-accent transition resize-y"></textarea>
       </section>
 
-      <!-- Paid Status (read-only) -->
-      <section>
-        <h3 class="text-[11px] uppercase tracking-widest text-slate-500 font-semibold mb-3">Payment Status</h3>
-        <div class="grid grid-cols-2 gap-3 mb-3">
-          <div>
-            <label class="text-xs text-slate-500 mb-1 block">Payment Status</label>
-            <input id="editFinancialStatus" type="text" placeholder="Paid, Partial, Pending"
-              class="w-full px-3 py-2.5 rounded-xl bg-s2 border border-brd text-white text-sm focus:outline-none focus:border-accent transition" />
-          </div>
-          <div>
-            <label class="text-xs text-slate-500 mb-1 block">Amt Outstanding</label>
-            <input id="editAmtOutstanding" type="number" min="0" step="0.01" placeholder="0"
-              class="w-full px-3 py-2.5 rounded-xl bg-s2 border border-brd text-white text-sm focus:outline-none focus:border-accent transition" />
-          </div>
-        </div>
-        <div id="editPaidBadge" class="inline-flex items-center"></div>
-      </section>
     </div>
 
     <!-- Panel Footer -->
@@ -1379,7 +1387,7 @@
     import { getDatabase, ref, get, set, push } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-database.js";
    
     import {
-      getFirestore, collection, getDocs, doc, setDoc, getDoc, deleteDoc, serverTimestamp, arrayUnion, arrayRemove
+      getFirestore, collection, getDocs, doc, setDoc, getDoc, deleteDoc, serverTimestamp, arrayUnion, arrayRemove, runTransaction
     } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 
     // === FIREBASE CONFIG ===
@@ -1541,8 +1549,6 @@
     const editPartner = $("#editPartner");
     const editPartner2 = $("#editPartner2");
     const editTeamHandicap = $("#editTeamHandicap");
-    const editFinancialStatus = $("#editFinancialStatus");
-    const editAmtOutstanding = $("#editAmtOutstanding");
     const editNotes = $("#editNotes");
     const editPaidBadge = $("#editPaidBadge");
     const editRoomNumber = $("#editRoomNumber");
@@ -3020,17 +3026,135 @@ async function downloadRoomsSpreadsheet() {
       return `<span class="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold border ${paidStyles[paid.cls] || paidStyles.unknown}">${escapeHtml(paid.label)}</span>`;
     }
 
-    function updatePaidBadgePreview() {
-      if (!editPaidBadge || !currentEditUid) return;
+    const cents = (n) => Math.round(n * 100) / 100;
+    const dollars = (n) => "$" + n.toLocaleString("en-AU", { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 });
+
+    // What their app registration costs, if every line has a price.
+    function regoPrice(uid) {
+      const lines = appRegos.find(r => r.uid === uid)?.priceBreakdown;
+      if (!Array.isArray(lines) || lines.some(l => typeof l.amount !== "number")) return null;
+      return lines.reduce((sum, l) => sum + l.amount, 0);
+    }
+
+    // A recorded balance only counts for the event it was recorded in.
+    function owingFrom(data, uid) {
+      const recorded = data.paymentEventId === currentEventId && data.amtOutstanding !== "" && data.amtOutstanding != null;
+      return recorded ? Number(data.amtOutstanding) : regoPrice(uid);
+    }
+
+    const paymentsOf = (data) => (Array.isArray(data.paymentLog) ? data.paymentLog : []).filter(e => e.event === currentEventId);
+
+    // Changes the balance from what is saved right now, so two admins entering
+    // payments at once can't undo each other.
+    async function changeBalance(uid, change) {
+      const userDoc = doc(firestore, "users", uid);
+      const saved = await runTransaction(firestore, async (tx) => {
+        const data = (await tx.get(userDoc)).data() || {};
+        const next = change(owingFrom(data, uid), Array.isArray(data.paymentLog) ? data.paymentLog : []);
+        const price = regoPrice(uid);
+        const paidSome = price === null || next.owing < price;
+        const fields = {
+          paymentEventId: currentEventId,
+          amtOutstanding: next.owing,
+          financialStatus: next.owing <= 0 ? "Paid" : paidSome && next.log.some(e => e.event === currentEventId) ? "Partial" : "Pending",
+          paymentLog: next.log
+        };
+        tx.set(userDoc, { ...fields, updatedAt: serverTimestamp() }, { merge: true });
+        return fields;
+      });
+      Object.assign(users.find(u => u.uid === uid) || {}, saved);
+    }
+
+    function renderPayment() {
       const user = users.find(u => u.uid === currentEditUid);
       if (!user) return;
-      const previewUser = {
-        ...user,
-        financialStatus: asString(editFinancialStatus.value).trim(),
-        amtOutstanding: asString(editAmtOutstanding.value).trim() === "" ? "" : Number(editAmtOutstanding.value)
-      };
-      editPaidBadge.innerHTML = renderPaidBadgeHtml(paidStatusFor(previewUser));
+      const owing = owingFrom(user, user.uid);
+      const price = regoPrice(user.uid);
+      const paid = price !== null && owing !== null ? Math.max(cents(price - owing), 0) : 0;
+      $("#payOwing").textContent = owing === null ? "No price yet" : owing === 0 ? "Paid up" : dollars(owing) + " owing";
+      $("#payDetail").textContent = price === null
+        ? (owing === null ? "Enter what they owe to start." : "")
+        : "Price " + dollars(price) + (paid ? " · paid " + dollars(paid) : "");
+      $("#payAmount").placeholder = owing === null ? "Amount they owe" : "Amount received";
+      $("#paySubmit").textContent = owing === null ? "Set" : "Record";
+      $("#payForm").classList.toggle("hidden", owing === 0);
+      $("#payFull").classList.toggle("hidden", !owing);
+      $("#payFull").textContent = owing ? "Paid in full, " + dollars(owing) : "";
+      $("#payCorrect").classList.toggle("hidden", owing === null);
+      $("#payHistory").innerHTML = paymentsOf(user).map(e => `
+        <li class="flex items-center gap-3 py-2 text-sm">
+          <span class="font-semibold text-white flex-1">${escapeHtml(dollars(e.amount))}</span>
+          <span class="text-xs text-slate-500">${escapeHtml(new Date(e.at).toLocaleDateString("en-AU", { day: "numeric", month: "short" }))}</span>
+          <button type="button" class="text-xs font-semibold text-red-300" data-undo="${Number(e.at)}">Undo</button>
+        </li>`).join("");
+      editPaidBadge.innerHTML = renderPaidBadgeHtml(paidStatusFor({ ...user, amtOutstanding: owing === null ? "" : owing, financialStatus: user.paymentEventId === currentEventId ? user.financialStatus : "" }));
+      updatePayPreview();
     }
+
+    function updatePayPreview() {
+      const user = users.find(u => u.uid === currentEditUid);
+      const owing = user ? owingFrom(user, user.uid) : null;
+      const amount = Number($("#payAmount").value);
+      $("#paySubmit").disabled = !(amount > 0 || (owing === null && $("#payAmount").value === "0"));
+      const left = owing === null ? 0 : cents(owing - amount);
+      $("#payPreview").textContent = owing === null || !(amount > 0) ? ""
+        : left > 0 ? "Leaves " + dollars(left) + " owing"
+        : left < 0 ? "Paid up, " + dollars(-left) + " more than owed" : "Paid up";
+    }
+
+    async function savePayment(change, message) {
+      const uid = currentEditUid;
+      $("#paySubmit").disabled = true;
+      try {
+        await changeBalance(uid, change);
+        showToast(message, "success");
+        filterAndRender();
+        if (uid === currentEditUid) { $("#payAmount").value = ""; renderPayment(); }
+      } catch (err) {
+        console.error(err);
+        showToast(err.message || "Payment not saved", "error");
+        updatePayPreview();
+      }
+    }
+
+    function recordPayment(amount) {
+      const eventId = currentEventId;
+      return savePayment((owing, log) => {
+        if (owing === null) return { owing: cents(amount), log };
+        const applied = cents(Math.min(amount, owing));
+        return { owing: cents(owing - applied), log: [...log, { event: eventId, amount, applied, at: Date.now(), by: auth.currentUser?.uid || "" }] };
+      }, "Saved " + dollars(amount));
+    }
+
+    $("#payAmount").addEventListener("input", updatePayPreview);
+    $("#payForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      if (!$("#paySubmit").disabled) recordPayment(cents(Number($("#payAmount").value)));
+    });
+    $("#payFull").addEventListener("click", () => {
+      $("#payAmount").value = owingFrom(users.find(u => u.uid === currentEditUid), currentEditUid);
+      updatePayPreview();
+      $("#payAmount").focus();
+    });
+    $("#payCorrect").addEventListener("click", () => {
+      const user = users.find(u => u.uid === currentEditUid);
+      const typed = prompt("What do they owe now?", owingFrom(user, user.uid));
+      if (typed === null) return;
+      const amount = Number(typed.replace(/[$,\s]/g, ""));
+      if (typed.trim() === "" || !Number.isFinite(amount) || amount < 0) return showToast("Enter 0 or more.", "error");
+      savePayment((_, log) => ({ owing: cents(amount), log }), "Balance updated");
+    });
+    $("#payHistory").addEventListener("click", (e) => {
+      const at = Number(e.target.dataset.undo);
+      if (!at) return;
+      const user = users.find(u => u.uid === currentEditUid);
+      const entry = paymentsOf(user).find(p => p.at === at);
+      if (!entry || !confirm("Remove the " + dollars(entry.amount) + " payment? It goes back onto what they owe.")) return;
+      savePayment((owing, log) => {
+        if (!log.some(p => p.at === at)) throw new Error("That payment has already been removed.");
+        return { owing: cents((owing || 0) + entry.applied), log: log.filter(p => p.at !== at) };
+      }, "Payment removed");
+    });
 
     function getEventRecord(uid) {
       return eventPlayers.get(uid) || { shirtSize: "", pantSize: "", roommates: [], ambrosePartnerUid: "", ambrosePartnerUid2: "", skins: false, coming: false, saturdayAttendance: true, sundayAttendance: true, thursday: false, sponsorNotes: "", handicap: "" };
@@ -4926,7 +5050,9 @@ async function downloadRoomsSpreadsheet() {
           mobile: f.mobile || f.mobileNumber || r.mobile || r.mobileNumber || "",
           handicap: toHcNumber(r.handicap) !== null ? toHcNumber(r.handicap) : (toHcNumber(f.handicap) !== null ? toHcNumber(f.handicap) : ""),
           financialStatus: f.financialStatus || "",
-          amtOutstanding: f.amtOutstanding !== undefined && f.amtOutstanding !== null ? Number(f.amtOutstanding) : ""
+          amtOutstanding: f.amtOutstanding !== undefined && f.amtOutstanding !== null ? Number(f.amtOutstanding) : "",
+          paymentEventId: f.paymentEventId || "",
+          paymentLog: f.paymentLog || []
         };
       });
       users.sort((a, b) => normalize(a.displayName).localeCompare(normalize(b.displayName)));
@@ -4991,10 +5117,6 @@ async function downloadRoomsSpreadsheet() {
 
       const previous = getEventRecord(uid);
       const nextRecord = { ...fieldValues };
-      const nextPayment = {
-        financialStatus: asString(fieldValues.financialStatus).trim(),
-        amtOutstanding: fieldValues.amtOutstanding
-      };
 
       // Validate
       if ((nextRecord.roommates || []).length > 2) throw new Error("Max 2 roommates.");
@@ -5010,10 +5132,6 @@ async function downloadRoomsSpreadsheet() {
         if (!hc.ok) throw new Error(hc.message);
         nextRecord.handicap = hc.value;
       }
-
-      const outstanding = validateOutstanding(nextPayment.amtOutstanding);
-      if (!outstanding.ok) throw new Error(outstanding.message);
-      nextPayment.amtOutstanding = outstanding.value;
 
       const roommates = uniqueSorted((nextRecord.roommates || []).filter(v => v && v !== uid));
       nextRecord.roommates = roommates;
@@ -5091,17 +5209,8 @@ async function downloadRoomsSpreadsheet() {
         }, { merge: true }));
       }
 
-      // Stamp the event only when the payment is actually changed here, so saving
-      // something else doesn't bring last year's balance into this one.
-      const before = users.find(u => u.uid === uid) || {};
-      const paymentChanged = asString(before.financialStatus).trim() !== asString(nextPayment.financialStatus)
-        || asString(before.amtOutstanding).trim() !== asString(nextPayment.amtOutstanding);
-
       writes.push(setDoc(doc(firestore, "users", uid), {
-        ...(paymentChanged ? { paymentEventId: currentEventId } : {}),
         displayName: asString(fieldValues.displayName).trim(),
-        financialStatus: nextPayment.financialStatus,
-        amtOutstanding: nextPayment.amtOutstanding,
         hackerNumber: fieldValues.hackerNumber || "",
         golfAustraliaNumber: fieldValues.golfAustraliaNumber || "",
         mobile: fieldValues.mobile || "",
@@ -5113,8 +5222,6 @@ async function downloadRoomsSpreadsheet() {
 
       // Update local state
       eventPlayers.set(uid, eventPayload);
-      currentUser.financialStatus = nextPayment.financialStatus;
-      currentUser.amtOutstanding = nextPayment.amtOutstanding;
       currentUser.displayName = asString(fieldValues.displayName).trim();
       currentUser.hackerNumber = fieldValues.hackerNumber || "";
       currentUser.golfAustraliaNumber = fieldValues.golfAustraliaNumber || "";
@@ -5145,7 +5252,7 @@ async function downloadRoomsSpreadsheet() {
         eventPlayers.set(playerUid, rec);
       });
 
-      updatePaidBadgePreview();
+      if (currentEditUid) renderPayment();
 
       // Update event year totals
       const comingTotal = Array.from(eventPlayers.values()).filter(r => !!r.coming).length;
@@ -5212,8 +5319,6 @@ async function downloadRoomsSpreadsheet() {
       editDisplayName.value = asString(user.displayName || "");
       editGolfAustraliaNumber.value = asString(user.golfAustraliaNumber || "");
       editNotes.value = asString(record.sponsorNotes);
-      editFinancialStatus.value = asString(user.financialStatus);
-      editAmtOutstanding.value = user.amtOutstanding !== "" && user.amtOutstanding !== null && user.amtOutstanding !== undefined ? asString(user.amtOutstanding) : "";
 
       // Partner dropdowns
       const sortedUsers = [...users].sort((a, b) => userLabel(a).localeCompare(userLabel(b)));
@@ -5226,14 +5331,8 @@ async function downloadRoomsSpreadsheet() {
           `<option value="${escapeHtml(u.uid)}" ${u.uid === record.ambrosePartnerUid2 ? "selected" : ""}>${escapeHtml(userLabel(u))}</option>`
         ).join("");
 
-      // Paid badge (read-only)
-      const paidStyles = {
-        paid: "bg-emerald-500/15 text-emerald-300 border-emerald-500/25",
-        partial: "bg-amber-500/15 text-amber-300 border-amber-500/25",
-        pending: "bg-red-500/15 text-red-300 border-red-500/25",
-        unknown: "bg-slate-500/15 text-slate-400 border-slate-500/25"
-      };
-      editPaidBadge.innerHTML = renderPaidBadgeHtml(paid);
+      $("#payAmount").value = "";
+      renderPayment();
 
       // Roommate chips + room number
       updateRoomDisplay(asString(record.roomNumber).trim(), false);
@@ -5568,9 +5667,9 @@ async function downloadRoomsSpreadsheet() {
     });
 
     // Edit panel field changes mark dirty
-    [editComing, editSkins, editSaturdayAttendance, editSundayAttendance, editThursday, editShirtSize, editPantSize, editHandicap, editHackerNumber, editGolfAustraliaNumber, editPartner, editPartner2, editNotes, editFinancialStatus, editAmtOutstanding, editEmail, editMobile].forEach(el => {
-      el.addEventListener("change", () => { if (currentEditUid) { markDirty(currentEditUid); updateAmbroseTeamHandicap(); updatePaidBadgePreview(); } });
-      el.addEventListener("input", () => { if (currentEditUid) { markDirty(currentEditUid); updateAmbroseTeamHandicap(); updatePaidBadgePreview(); } });
+    [editComing, editSkins, editSaturdayAttendance, editSundayAttendance, editThursday, editShirtSize, editPantSize, editHandicap, editHackerNumber, editGolfAustraliaNumber, editPartner, editPartner2, editNotes, editEmail, editMobile].forEach(el => {
+      el.addEventListener("change", () => { if (currentEditUid) { markDirty(currentEditUid); updateAmbroseTeamHandicap(); } });
+      el.addEventListener("input", () => { if (currentEditUid) { markDirty(currentEditUid); updateAmbroseTeamHandicap(); } });
     });
 
     // Only overwrite the stored handicap if the admin actually edits this
@@ -5646,8 +5745,6 @@ async function downloadRoomsSpreadsheet() {
           roomNumber: editRoomNumber.value.trim(),
           roommates: [...editPanelExistingRoommates],
           sponsorNotes: editNotes.value,
-          financialStatus: editFinancialStatus.value,
-          amtOutstanding: editAmtOutstanding.value,
           hackerNumber: editHackerNumber.value.trim(),
           displayName: editDisplayName.value.trim(),
           golfAustraliaNumber: editGolfAustraliaNumber.value.trim(),
@@ -5806,8 +5903,6 @@ async function downloadRoomsSpreadsheet() {
           const fieldValues = uid === currentEditUid ? {
             ...record,
             handicap: handicapTouched ? editHandicap.value : HANDICAP_UNCHANGED,
-            financialStatus: editFinancialStatus.value,
-            amtOutstanding: editAmtOutstanding.value,
             hackerNumber: editHackerNumber.value.trim(),
             displayName: editDisplayName.value.trim(),
             golfAustraliaNumber: editGolfAustraliaNumber.value.trim(),

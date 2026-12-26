@@ -1378,7 +1378,7 @@
     const leaderboardGid = '1009821126'; // Sunday Ambrose sheet — Rank, Team, Nett, Handicap, Thru, Par
     const REFRESH_SEC    = 60;
 
-    const leaderboardUrl = `https://docs.google.com/spreadsheets/d/${sheetId}/gviz/tq?tqx=out:json&gid=${leaderboardGid}`;
+    const leaderboardUrl = `https://hackerscup-event-alerts.rileyoakes701.workers.dev/board?day=sunday`; // holds the winners back until the reveal
 
     // Per-team scorecard sheets use the same hole ordering as scorecardSun.html
     const SUN_SC = {
@@ -1633,7 +1633,7 @@
     // Per-team sheet — rows are in the same order as SUN_SC.displayOrder,
     // score in column I (index 8). No stableford points on Sunday.
     function fetchScData(playerName) {
-      const url = `https://docs.google.com/spreadsheets/d/${SUN_SC.sheetId}/gviz/tq?tqx=out:json&sheet=${encodeURIComponent(playerName)}`;
+      const url = `https://hackerscup-event-alerts.rileyoakes701.workers.dev/card?day=sunday&format=gviz&player=${encodeURIComponent(playerName)}`;
       return fetch(url).then(r => r.text()).then(txt => {
         const json = parseGviz(txt);
         const rows = json.table.rows || [];
@@ -1946,6 +1946,22 @@
     // by label match (same approach as the previous liveSunday.html).
     const parFallback = 72;
 
+    function showFreezeNote(freeze) {
+      let note = document.getElementById('freeze-note');
+      if (!note) {
+        note = document.createElement('p');
+        note.id = 'freeze-note';
+        note.setAttribute('role', 'status');
+        note.style.cssText = 'margin:8px 16px;padding:10px 14px;border:1px solid #38bdf8;border-radius:12px;text-align:center;font-size:14px';
+        document.getElementById('loading-skeleton').before(note);
+      }
+      note.hidden = !freeze || freeze.reveal === 0;
+      if (note.hidden) return;
+      note.textContent = freeze.reveal < 0
+        ? `Who's won is a surprise. Places only count your first ${freeze.cutoff} holes.`
+        : freeze.reveal === 1 ? 'Just the winner to come.' : `Top ${freeze.reveal} still to come.`;
+    }
+
     async function loadData(isRefresh = false) {
       if (!isRefresh) {
         document.getElementById('loading-skeleton').classList.remove('hidden');
@@ -1963,6 +1979,7 @@
       }
 
       const lbJson = parseGviz(lbData);
+      showFreezeNote(lbJson.freeze);
 
       const headerLabels = lbJson.table.cols.map(col => (col && col.label ? col.label.toString().toLowerCase() : ''));
       const sliceOffset = 1; // columns B..I
@@ -2025,6 +2042,11 @@
           }
           computedRank[rawName] = place;
         });
+      }
+      // Until the results are revealed, the places come from the board.
+      if (lbJson.freeze && lbJson.freeze.reveal !== 0) {
+        rows.sort((a, b) => (a.c[1]?.v ?? 1000) - (b.c[1]?.v ?? 1000));
+        rows.forEach(r => { computedRank[r.c[2]?.v] = r.c[1]?.v ?? 0; });
       }
       const rankCount = {};
       rows.forEach(r => {

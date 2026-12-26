@@ -1,0 +1,67 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    // Organisers. Paste each one's User UID from Authentication > Users.
+    function admin() {
+      return signedIn() && request.auth.uid in [
+        'PASTE_YOUR_USER_UID'
+      ];
+    }
+    function me(uid) { return signedIn() && request.auth.uid == uid; }
+    function changed() {
+      return request.resource.data.diff(resource == null ? {} : resource.data).affectedKeys();
+    }
+
+    // People's details: members only. You can edit your own, except money and handicaps.
+    match /users/{uid} {
+      allow read: if signedIn();
+      allow write: if admin();
+      allow create, update: if me(uid) && !changed().hasAny(
+        ['amtOutstanding', 'financialStatus', 'paymentEventId', 'paymentLog', 'handicap', 'reviewAccount']);
+    }
+
+    // Event info and tee sheets are public. Who's coming is for members.
+    match /eventYears/{eventId} {
+      allow read: if true;
+      allow write: if admin();
+
+      match /players/{uid} {
+        allow read: if signedIn();
+        allow write: if admin();
+      }
+      match /registrations/{uid} {
+        allow get: if me(uid) || admin();
+        allow list: if admin();
+        allow create: if me(uid);
+        allow update, delete: if admin();
+      }
+      match /partnerRequests/{target}/incoming/{from} {
+        allow read: if me(target) || admin();
+        allow write: if me(from) || me(target) || admin();
+      }
+    }
+
+    // Profiles and history: members read, and can change profile photos.
+    match /attendeeProfiles/{name} {
+      allow read: if signedIn();
+      allow write: if admin();
+      allow create, update: if signedIn() && changed().hasOnly(['avatarUrl']);
+    }
+    match /playerHistory/{id} {
+      allow read: if signedIn();
+      allow write: if admin();
+    }
+
+    // Golf: anyone can look, members can save.
+    match /teeSheets/{id} { allow read: if true; allow write: if signedIn(); }
+    match /teeSheetsFri/{id} { allow read: if true; allow write: if signedIn(); }
+    match /teeSheetsSun/{id} { allow read: if true; allow write: if signedIn(); }
+    match /courses/{id} { allow read: if true; allow write: if admin(); }
+    match /competitions/{document=**} { allow read: if true; allow write: if signedIn(); }
+    match /games/{id} { allow read, write: if signedIn(); }
+
+    // Anything not listed above is closed.
+  }
+}
